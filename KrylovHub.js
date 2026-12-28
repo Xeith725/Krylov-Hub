@@ -1,12 +1,8 @@
-import { Router } from 'itty-router';
-
 const CONFIG = {
   ADMIN_USERNAME: 'admin',
   ADMIN_PASSWORD: 'Grabent456',
   BRAND_NAME: 'Krylov Scriptworks'
 };
-
-const router = Router();
 
 function isAuthenticated(req) {
   const auth = req.headers.get('Authorization') || '';
@@ -40,97 +36,99 @@ async function getScript(env, id) {
   }
 }
 
-router.get('/raw/:scriptId', async (req) => {
-  const scriptId = req.params.scriptId;
-  const scriptData = await getScript(req.env, scriptId);
+async function handleRequest(request, env, ctx) {
+  const url = new URL(request.url);
+  const path = url.pathname;
 
-  if (!scriptData) {
-    return new Response(`-- [${CONFIG.BRAND_NAME}] Script tidak ditemukan!`, { status: 404 });
-  }
+  if (path.startsWith('/raw/') && request.method === 'GET') {
+    const scriptId = path.replace('/raw/', '');
+    const scriptData = await getScript(env, scriptId);
 
-  const url = new URL(req.url);
-  const userAgent = (req.headers.get('User-Agent') || '').toLowerCase();
-  const isRealBrowser = (
-    (userAgent.includes('mozilla/') || userAgent.includes('chrome/') || userAgent.includes('safari/')) &&
-    !userAgent.includes('roblox') &&
-    !userAgent.includes('lua') &&
-    !userAgent.includes('synapse') &&
-    !userAgent.includes('delta') &&
-    !userAgent.includes('fluxus') &&
-    !url.searchParams.has('force')
-  );
+    if (!scriptData) {
+      return new Response(`-- [${CONFIG.BRAND_NAME}] Script tidak ditemukan!`, { status: 404 });
+    }
 
-  if (isRealBrowser) {
-    return new Response(getProtectedHTML(url.href, CONFIG.BRAND_NAME), {
-      headers: { 'content-type': 'text/html;charset=UTF-8' }
+    const userAgent = (request.headers.get('User-Agent') || '').toLowerCase();
+    const isRealBrowser = (
+      (userAgent.includes('mozilla/') || userAgent.includes('chrome/') || userAgent.includes('safari/')) &&
+      !userAgent.includes('roblox') &&
+      !userAgent.includes('lua') &&
+      !userAgent.includes('synapse') &&
+      !userAgent.includes('delta') &&
+      !userAgent.includes('fluxus') &&
+      !url.searchParams.has('force')
+    );
+
+    if (isRealBrowser) {
+      return new Response(getProtectedHTML(url.href, CONFIG.BRAND_NAME), {
+        headers: { 'content-type': 'text/html;charset=UTF-8' }
+      });
+    }
+
+    return new Response(scriptData.code, {
+      headers: {
+        'content-type': 'text/plain; charset=utf-8',
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'no-store, no-cache, must-revalidate'
+      }
     });
   }
 
-  return new Response(scriptData.code, {
-    headers: {
-      'content-type': 'text/plain; charset=utf-8',
-      'Access-Control-Allow-Origin': '*',
-      'Cache-Control': 'no-store, no-cache, must-revalidate'
+  if (path === '/api/list' && request.method === 'POST') {
+    if (!isAuthenticated(request)) return jsonResponse({ error: 'Unauthorized' }, 403);
+    const kv = env.SCRIPTS_KV || globalThis.SCRIPT_KV_FALLBACK;
+    let keys = [];
+    try {
+      const list = await kv.list();
+      keys = list.keys || [];
+    } catch (e) {
+      console.error('List error:', e);
     }
-  });
-});
-
-router.post('/api/list', async (req) => {
-  if (!isAuthenticated(req)) return jsonResponse({ error: 'Unauthorized' }, 403);
-  const kv = req.env.SCRIPTS_KV || globalThis.SCRIPT_KV_FALLBACK;
-  let keys = [];
-  try {
-    const list = await kv.list();
-    keys = list.keys || [];
-  } catch (e) {
-    console.error('List error:', e);
+    const scripts = [];
+    for (const k of keys) {
+      const s = await getScript(env, k.name);
+      if (s) scripts.push({ id: s.id, title: s.title, createdAt: s.createdAt });
+    }
+    scripts.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+    return jsonResponse({ scripts }, 200);
   }
-  const scripts = [];
-  for (const k of keys) {
-    const s = await getScript(req.env, k.name);
-    if (s) scripts.push({ id: s.id, title: s.title, createdAt: s.createdAt });
+
+  if (path === '/api/delete' && request.method === 'POST') {
+    if (!isAuthenticated(request)) return jsonResponse({ error: 'Unauthorized' }, 403);
+    const body = await request.json();
+    if (!body.id) return jsonResponse({ error: 'ID Script tidak valid!' }, 400);
+
+    const kv = env.SCRIPTS_KV || globalThis.SCRIPT_KV_FALLBACK;
+    await kv.delete(body.id);
+    return jsonResponse({ success: true });
   }
-  scripts.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-  return jsonResponse({ scripts }, 200);
-});
 
-router.post('/api/delete', async (req) => {
-  if (!isAuthenticated(req)) return jsonResponse({ error: 'Unauthorized' }, 403);
-  const body = await req.json();
-  if (!body.id) return jsonResponse({ error: 'ID Script tidak valid!' }, 400);
+  if (path === '/api/save' && request.method === 'POST') {
+    if (!isAuthenticated(request)) return jsonResponse({ error: 'Username atau Password Salah!' }, 403);
+    const body = await request.json();
+    if (!body.code) return jsonResponse({ error: 'Kode Lua wajib diisi!' }, 400);
 
-  const kv = req.env.SCRIPTS_KV || globalThis.SCRIPT_KV_FALLBACK;
-  await kv.delete(body.id);
-  return jsonResponse({ success: true });
-});
+    const kv = env.SCRIPTS_KV || globalThis.SCRIPT_KV_FALLBACK;
+    const id = body.id || 'krylov-' + Math.random().toString(36).substring(2, 9);
+    const scriptData = {
+      id,
+      title: body.title || 'Untitled Script',
+      code: body.code,
+      createdAt: body.createdAt || new Date().toISOString()
+    };
 
-router.post('/api/save', async (req) => {
-  if (!isAuthenticated(req)) return jsonResponse({ error: 'Username atau Password Salah!' }, 403);
-  const body = await req.json();
-  if (!body.code) return jsonResponse({ error: 'Kode Lua wajib diisi!' }, 400);
+    await kv.put(id, JSON.stringify(scriptData));
+    return jsonResponse({
+      success: true,
+      id,
+      rawUrl: `${url.origin}/raw/${id}`
+    });
+  }
 
-  const kv = req.env.SCRIPTS_KV || globalThis.SCRIPT_KV_FALLBACK;
-  const id = body.id || 'krylov-' + Math.random().toString(36).substring(2, 9);
-  const scriptData = {
-    id,
-    title: body.title || 'Untitled Script',
-    code: body.code,
-    createdAt: body.createdAt || new Date().toISOString()
-  };
-
-  await kv.put(id, JSON.stringify(scriptData));
-  return jsonResponse({
-    success: true,
-    id,
-    rawUrl: `${new URL(req.url).origin}/raw/${id}`
-  });
-});
-
-router.all('*', async (req) => {
   return new Response(getDashboardHTML(CONFIG.BRAND_NAME), {
     headers: { 'content-type': 'text/html;charset=UTF-8' }
   });
-});
+}
 
 function getProtectedHTML(rawUrl, brand) {
   return `<!DOCTYPE html>
@@ -221,17 +219,17 @@ function getDashboardHTML(brand) {
       });
       const d = await r.json();
       const cont = document.getElementById('history');
-      cont.innerHTML = (d.scripts||[]).map(s=>\`
+      cont.innerHTML = (d.scripts||[]).map(s=>`
         <div class="card">
           <div>
-            <strong>\${s.title}</strong><br><small style="color:#64748b">\${s.id}</small>
+            <strong>${s.title}</strong><br><small style="color:#64748b">${s.id}</small>
           </div>
           <div>
-            <button onclick="edit('\${s.id}','\${s.title.replace(/'/g, "\\\\'")}')">Edit</button>
-            <button onclick="del('\${s.id}')" style="background:#dc2626;">Hapus</button>
+            <button onclick="edit('${s.id}','${s.title.replace(/'/g, "\\'")}')">Edit</button>
+            <button onclick="del('${s.id}')" style="background:#dc2626;">Hapus</button>
           </div>
         </div>
-      \`).join('');
+      `).join('');
     }
     async function save() {
       const authHeader = 'Basic ' + btoa(u + ':' + p);
@@ -257,7 +255,7 @@ function getDashboardHTML(brand) {
       }
     }
     async function edit(id, title) {
-      const r = await fetch(\`/raw/\${id}?force=1\`);
+      const r = await fetch(`/raw/${id}?force=1`);
       const code = await r.text();
       document.getElementById('scriptId').value = id;
       document.getElementById('title').value = title;
@@ -281,4 +279,6 @@ function getDashboardHTML(brand) {
 </html>`;
 }
 
-export default router;
+export default {
+  fetch: handleRequest
+};
