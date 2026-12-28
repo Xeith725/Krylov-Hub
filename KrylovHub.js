@@ -8,28 +8,38 @@ const CONFIG = {
 
 const router = Router();
 
-// Helper verifikasi auth
 function isAuthenticated(req) {
   const auth = req.headers.get('Authorization') || '';
   const [type, val] = auth.split(' ');
   if (type !== 'Basic') return false;
   try {
     const [u, p] = atob(val).split(':');
-    return u === CONFIG.ADMIN_USERNAME && p === CONFIG.ADMIN_PASSWORD;
+    return u === CONFIG.ADMIN_USERNAME && p === CONFIG.ADMIN_PASSSWORD;
   } catch {
     return false;
   }
 }
 
-// Helper kirim response
 function jsonResponse(data, status = 200) {
+  return new Response(JSON.stringify(status = 200) {
   return new Response(JSON.stringify(data), {
     status,
     headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
   });
 }
 
-// 1. ENDPOINT RAW SCRIPT UNTUK EXECUTOR
+async function getScript(env, id) {
+  const kv = env.SCRIPTS_KV || globalThis.SCRIPT_KV_FALLBACK;
+  if (!kv) return null;
+  const val = await kv.get(id);
+  if (!val) return null;
+  try {
+    return JSON.parse(val);
+  } catch {
+    return null;
+  }
+}
+
 router.get('/raw/:scriptId', async (req, env, ctx) => {
   const scriptId = req.params.scriptId;
   const scriptData = await getScript(env, scriptId);
@@ -39,15 +49,15 @@ router.get('/raw/:scriptId', async (req, env, ctx) => {
   }
 
   const userAgent = (req.headers.get('User-Agent') || '').toLowerCase();
-  
-  const isRealBrowser =
+  const isRealBrowser = (
     (userAgent.includes('mozilla/') || userAgent.includes('chrome/') || userAgent.includes('safari/')) &&
     !userAgent.includes('roblox') &&
     !userAgent.includes('lua') &&
     !userAgent.includes('synapse') &&
-    !userAgent.includes('delta') && &&
-    !userAgent.includes('fluxus')&&
-    !req.url.includes('force');
+    !userAgent.includes('delta') &&
+    !userAgent.includes('fluxus') &&
+    !req.url.includes('force')
+  );
 
   if (isRealBrowser) {
     return new Response(getProtectedHTML(req.url, CONFIG.BRAND_NAME), {
@@ -64,50 +74,60 @@ router.get('/raw/:scriptId', async (req, env, ctx) => {
   });
 });
 
-// 2. API GET LIST"Content-Type": "application/json",
-          "Cache-Control": "no-store",
-        },
-      }
-    );
+router.post('/api/list', async (req, env) => {
+  if (!isAuthenticated(req)) return jsonResponse({ error: 'Unauthorized' }, 403);
+  const kv = env.SCRIPTS_KV || globalThis.SCRIPT_KV_FALLBACK;
+  let keys = [];
+  try {
+    const list = await kv.list();
+    keys = list.keys || [];
+  } catch (e) {
+    console.error('List error:', e);
   }
-
-  // 3. API DELETE SCRIPT
-  if (url.pathname === "/api/delete" && req.method === "POST") {
-    if (!isAuthenticated(req)) return jsonResponse({ error: "Unauthorized" }, 403);
-    const body = await req.json();
-    if (!body.id) return jsonResponse({ error: "ID Script tidak valid!" }, 400);
-
-    const kv = env.SCRIPTS_KV || globalThis.SCRIPT_KV_FALLBACK;
-    await kv.delete(body.id);
-    return jsonResponse({ success: true });
+  const scripts = [];
+  for (const k of keys) {
+    const s = await getScript(env, k.name);
+    if (s) scripts.push({ id: s.id, title: s.title, createdAt: s.createdAt });
   }
+  scripts.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  return jsonResponse({ scripts }, 200);
+});
 
-  // 4. API SAVE / PUBLISH SCRIPT
-  if (url.pathname === "/api/save" && req.method === "POST") {
-    if (!isAuthenticated(req)) return jsonResponse({ error: "Username atau Password Salah!" }, 403);
-    const body = await req.json();
-    if (!body.code) return jsonResponse({ error: "Kode Lua wajib diisi!" }, 400);
+router.post('/api/delete', async (req, env) => {
+  if (!isAuthenticated(req)) return jsonResponse({ error: 'Unauthorized' }, 403);
+  const body = await req.json();
+  if (!body.id) return jsonResponse({ error: 'ID Script tidak valid!' }, 400);
 
-    const kv = env.SCRIPTS_KV || globalThis.SCRIPT_KV_FALLBACK;
-    const id = body.id || "krylov-" + Math.random().toString(36).substring(2, 9);
-    const scriptData = {
-      id,
-      title: body.title || "Untitled Script",
-      code: body.code,
-      createdAt: body.createdAt || new Date().toISOString(),
-    };
+  const kv = env.SCRIPTS_KV || globalThis.SCRIPT_KV_FALLBACK;
+  await kv.delete(body.id);
+  return jsonResponse({ success: true });
+});
 
-    await kv.put(id, JSON.stringify(scriptData));
-    return jsonResponse({
-      success: true,
-      id,
-      rawUrl: `${new URL(req.url).origin}/raw/${id}`,
-    });
-  }
+router.post('/api/save', async (req, env) => {
+  if (!isAuthenticated(req)) return jsonResponse({ error: 'Username atau Password Salah!' }, 403);
+  const body = await req.json();
+  if (!body.code) return jsonResponse({ error: 'Kode Lua wajib diisi!' }, 400);
 
-  // 5. DASHBOARD & UI
+  const kv = env.SCRIPTS_KV || globalThis.SCRIPT_KV_FALLBACK;
+  const id = body.id || 'krylov-' + Math.random().toString(36).substring(2, 9);
+  const scriptData = {
+    id,
+    title: body.title || 'Untitled Script',
+    code: body.code,
+    createdAt: body.createdAt || new Date().toISOString()
+  };
+
+  await kv.put(id, JSON.stringify(scriptData));
+  return jsonResponse({
+    success: true,
+    id,
+    rawUrl: `${new URL(req.url).origin}/raw/${id}`
+  });
+});
+
+router.all('*', async (req) => {
   return new Response(getDashboardHTML(CONFIG.BRAND_NAME), {
-    headers: { "content-type": "text/html;charset=UTF-8" },
+    headers: { 'content-type': 'text/html;charset=UTF-8' }
   });
 });
 
