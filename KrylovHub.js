@@ -13,7 +13,8 @@ function isAuthenticated(req) {
   const [type, val] = auth.split(' ');
   if (type !== 'Basic') return false;
   try {
-    const [u, p] = atob(val).split(':');
+    const decoded = atob(val);
+    const [u, p] = decoded.split(':');
     return u === CONFIG.ADMIN_USERNAME && p === CONFIG.ADMIN_PASSWORD;
   } catch {
     return false;
@@ -47,6 +48,7 @@ router.get('/raw/:scriptId', async (req) => {
     return new Response(`-- [${CONFIG.BRAND_NAME}] Script tidak ditemukan!`, { status: 404 });
   }
 
+  const url = new URL(req.url);
   const userAgent = (req.headers.get('User-Agent') || '').toLowerCase();
   const isRealBrowser = (
     (userAgent.includes('mozilla/') || userAgent.includes('chrome/') || userAgent.includes('safari/')) &&
@@ -206,7 +208,7 @@ function getDashboardHTML(brand) {
         document.getElementById('login-box').style.display='none';
         document.getElementById('dashboard-box').style.display='block';
         load();
-      } else alert('Unauthorized');
+      } else alert('Login Gagal! Periksa username & password.');
     }
     async function load() {
       const authHeader = 'Basic ' + btoa(u + ':' + p);
