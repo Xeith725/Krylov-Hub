@@ -14,14 +14,13 @@ function isAuthenticated(req) {
   if (type !== 'Basic') return false;
   try {
     const [u, p] = atob(val).split(':');
-    return u === CONFIG.ADMIN_USERNAME && p === CONFIG.ADMIN_PASSSWORD;
+    return u === CONFIG.ADMIN_USERNAME && p === CONFIG.ADMIN_PASSWORD;
   } catch {
     return false;
   }
 }
 
 function jsonResponse(data, status = 200) {
-  return new Response(JSON.stringify(status = 200) {
   return new Response(JSON.stringify(data), {
     status,
     headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
@@ -40,9 +39,9 @@ async function getScript(env, id) {
   }
 }
 
-router.get('/raw/:scriptId', async (req, env, ctx) => {
+router.get('/raw/:scriptId', async (req) => {
   const scriptId = req.params.scriptId;
-  const scriptData = await getScript(env, scriptId);
+  const scriptData = await getScript(req.env, scriptId);
 
   if (!scriptData) {
     return new Response(`-- [${CONFIG.BRAND_NAME}] Script tidak ditemukan!`, { status: 404 });
@@ -74,9 +73,9 @@ router.get('/raw/:scriptId', async (req, env, ctx) => {
   });
 });
 
-router.post('/api/list', async (req, env) => {
+router.post('/api/list', async (req) => {
   if (!isAuthenticated(req)) return jsonResponse({ error: 'Unauthorized' }, 403);
-  const kv = env.SCRIPTS_KV || globalThis.SCRIPT_KV_FALLBACK;
+  const kv = req.env.SCRIPTS_KV || globalThis.SCRIPT_KV_FALLBACK;
   let keys = [];
   try {
     const list = await kv.list();
@@ -86,29 +85,29 @@ router.post('/api/list', async (req, env) => {
   }
   const scripts = [];
   for (const k of keys) {
-    const s = await getScript(env, k.name);
+    const s = await getScript(req.env, k.name);
     if (s) scripts.push({ id: s.id, title: s.title, createdAt: s.createdAt });
   }
   scripts.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
   return jsonResponse({ scripts }, 200);
 });
 
-router.post('/api/delete', async (req, env) => {
+router.post('/api/delete', async (req) => {
   if (!isAuthenticated(req)) return jsonResponse({ error: 'Unauthorized' }, 403);
   const body = await req.json();
   if (!body.id) return jsonResponse({ error: 'ID Script tidak valid!' }, 400);
 
-  const kv = env.SCRIPTS_KV || globalThis.SCRIPT_KV_FALLBACK;
+  const kv = req.env.SCRIPTS_KV || globalThis.SCRIPT_KV_FALLBACK;
   await kv.delete(body.id);
   return jsonResponse({ success: true });
 });
 
-router.post('/api/save', async (req, env) => {
+router.post('/api/save', async (req) => {
   if (!isAuthenticated(req)) return jsonResponse({ error: 'Username atau Password Salah!' }, 403);
   const body = await req.json();
   if (!body.code) return jsonResponse({ error: 'Kode Lua wajib diisi!' }, 400);
 
-  const kv = env.SCRIPTS_KV || globalThis.SCRIPT_KV_FALLBACK;
+  const kv = req.env.SCRIPTS_KV || globalThis.SCRIPT_KV_FALLBACK;
   const id = body.id || 'krylov-' + Math.random().toString(36).substring(2, 9);
   const scriptData = {
     id,
