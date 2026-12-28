@@ -1,9 +1,11 @@
 {
-  "$schema": "node_modules/wrangler/configschema.json",
   "name": "krylov-hub",
   "main": "KrylovHub.js",
-  "compatibility_date": "2026-01-01",
-  "compatibility_flags": [
-    "nodejs_compat"
+  "compatibility_date": "2026-12-29",
+  "kv_namespaces": [
+    {
+      "binding": "SCRIPTS_KV",
+      "id": "6d29d4f6bf2749eea2c0a5f7ec4b86db"
+    }
   ]
 }
