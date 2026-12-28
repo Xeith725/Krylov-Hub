@@ -221,12 +221,17 @@ function getDashboardHTML(brand) {
       });
       const d = await r.json();
       const cont = document.getElementById('history');
-      let html = '';
-      for (const s of (d.scripts || [])) {
-        const titleEsc = s.title.replace(/'/g, "\\\\'");
-        html += '<div class="card"><div><strong>' + s.title + '</strong><br><small style="color:#64748b">' + s.id + '</small></div><div><button onclick="edit(\'' + s.id + '\',\'' + titleEsc + '\')">Edit</button><button onclick="del(\'' + s.id + '\')" style="background:#dc2626;">Hapus</button></div></div>';
-      }
-      cont.innerHTML = html;
+      cont.innerHTML = (d.scripts||[]).map(s=>`
+        <div class="card">
+          <div>
+            <strong>${s.title}</strong><br><small style="color:#64748b">${s.id}</small>
+          </div>
+          <div>
+            <button onclick="edit('${s.id}','${s.title.replace(/'/g, "\\'")}')">Edit</button>
+            <button onclick="del('${s.id}')" style="background:#dc2626;">Hapus</button>
+          </div>
+        </div>
+      `).join('');
     }
     async function save() {
       const authHeader = 'Basic ' + btoa(u + ':' + p);
@@ -252,7 +257,7 @@ function getDashboardHTML(brand) {
       }
     }
     async function edit(id, title) {
-      const r = await fetch('/raw/' + id + '?force=1');
+      const r = await fetch(`/raw/${id}?force=1`);
       const code = await r.text();
       document.getElementById('scriptId').value = id;
       document.getElementById('title').value = title;
